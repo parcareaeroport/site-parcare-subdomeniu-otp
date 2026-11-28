@@ -23,5 +23,5 @@
     }
   },
   "include": ["next-env.d.ts", "**/*.ts", "**/*.tsx", ".next/types/**/*.ts"],
-  "exclude": ["node_modules", "lib/stripe-invoice-professional.ts", "lib/stripe-invoice-service.ts"]
+  "exclude": ["node_modules", "lib/stripe-invoice-professional.ts", "lib/stripe-invoice-service.ts", "scripts/test-occupancy-history.ts"]
 }

@@ -22,6 +22,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { ReservationLimitManager } from "@/components/admin/reservation-limit-manager"
 import { MobileAppSettingsManager } from "@/components/admin/mobile-app-settings-manager"
 import { OccupancyCounter } from "@/components/admin/occupancy-counter"
+import { OccupancyHistoryChart } from "@/components/admin/occupancy-history-chart"
 import {
   getDashboardStats,
   getMonthlyRevenueData,
@@ -67,6 +68,7 @@ export default function DashboardPage() {
   const [presentLimit, setPresentLimit] = useState(0)
   const [presentCount, setPresentCount] = useState(0)
   const [delayedCount, setDelayedCount] = useState(0)
+  const [historyReload, setHistoryReload] = useState(0)
 
   useEffect(() => {
     setIsClient(true)
@@ -116,6 +118,7 @@ export default function DashboardPage() {
       console.error('Error loading dashboard data:', error)
     } finally {
       setLoading(false)
+      setHistoryReload((value) => value + 1)
     }
   }
 
@@ -212,10 +215,11 @@ export default function DashboardPage() {
       <MobileAppSettingsManager />
 
       <Tabs defaultValue="revenue" className="space-y-4">
-        <TabsList>
+        <TabsList className="flex h-auto flex-wrap justify-start">
           <TabsTrigger value="revenue">Venituri</TabsTrigger>
           <TabsTrigger value="bookings">Rezervări</TabsTrigger>
           <TabsTrigger value="occupancy">Ocupare</TabsTrigger>
+          <TabsTrigger value="occupancy-history">Grad ocupare</TabsTrigger>
           <TabsTrigger value="presence">Prezenți (LPR)</TabsTrigger>
         </TabsList>
         <TabsContent value="revenue" className="space-y-4">
@@ -366,6 +370,9 @@ export default function DashboardPage() {
               </div>
             </CardContent>
           </Card>
+        </TabsContent>
+        <TabsContent value="occupancy-history" className="space-y-4">
+          <OccupancyHistoryChart reloadKey={historyReload} />
         </TabsContent>
         <TabsContent value="presence" className="space-y-4">
           <Card>
