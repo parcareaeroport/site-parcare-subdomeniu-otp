@@ -29,6 +29,54 @@ export type NetopiaPaymentSessionResult = {
   paymentTestMode: boolean
 }
 
+export const NETOPIA_UNAVAILABLE_MESSAGE =
+  "Procesatorul de plăți nu răspunde momentan. Te rugăm să încerci din nou în câteva minute."
+
+const NETOPIA_BODY_PREVIEW_LENGTH = 500
+
+export class NetopiaInvalidResponseError extends Error {
+  readonly httpStatus: number
+  readonly contentType: string | null
+  readonly bodyPreview: string
+
+  constructor(httpStatus: number, contentType: string | null, bodyPreview: string) {
+    super(NETOPIA_UNAVAILABLE_MESSAGE)
+    this.name = "NetopiaInvalidResponseError"
+    this.httpStatus = httpStatus
+    this.contentType = contentType
+    this.bodyPreview = bodyPreview
+  }
+}
+
+/**
+ * Reads a NETOPIA response as text and parses it as JSON. When NETOPIA answers
+ * with something that is not JSON (an HTML error/maintenance/WAF page), logs the
+ * HTTP status, content type and the start of the body, then throws a
+ * NetopiaInvalidResponseError whose message is safe to show to users.
+ */
+async function readNetopiaJson(
+  response: Response,
+  context: { endpoint: string; orderId?: string; ntpID?: string; baseUrl: string }
+): Promise<any> {
+  const contentType = response.headers.get("content-type")
+  const rawBody = await response.text()
+
+  try {
+    return JSON.parse(rawBody)
+  } catch {
+    const bodyPreview = rawBody.slice(0, NETOPIA_BODY_PREVIEW_LENGTH)
+    console.error("[netopia-provider] Non-JSON response from Netopia", {
+      ...context,
+      httpStatus: response.status,
+      ok: response.ok,
+      contentType,
+      bodyLength: rawBody.length,
+      bodyPreview,
+    })
+    throw new NetopiaInvalidResponseError(response.status, contentType, bodyPreview)
+  }
+}
+
 function sanitizeFirestoreValue<T>(value: T): T {
   if (Array.isArray(value)) {
     return value
@@ -170,7 +218,33 @@ export async function createMobileNetopiaPaymentSession(
     body: JSON.stringify(requestBody),
   })
 
-  const result = await response.json()
+  let result: any
+  try {
+    result = await readNetopiaJson(response, {
+      endpoint: "payment/card/start",
+      orderId,
+      baseUrl,
+    })
+  } catch (error) {
+    if (error instanceof NetopiaInvalidResponseError) {
+      await recordPaymentAuditEvent(orderId, "netopia_session_failed", {
+        status: "failed",
+        message: "Netopia returned a non-JSON response",
+        provider: "netopia",
+        orderId,
+        userId: ctx.userId,
+        paymentTestMode,
+        realAmount,
+        chargedAmount,
+        extra: {
+          httpStatus: error.httpStatus,
+          contentType: error.contentType,
+          bodyPreview: error.bodyPreview,
+        },
+      })
+    }
+    throw error
+  }
   console.info("[netopia-provider] Netopia response received", {
     orderId,
     httpStatus: response.status,
@@ -299,5 +373,9 @@ export async function getNetopiaPaymentStatus(ntpID: string) {
     body: JSON.stringify({ ntpID }),
   })
 
-  return response.json()
+  return readNetopiaJson(response, {
+    endpoint: "payment/card/status",
+    ntpID,
+    baseUrl,
+  })
 }
